@@ -34,6 +34,23 @@ const isAuth = ref(false);
 // 判斷是編輯表單還是新增表單
 const editMode = ref("");
 
+// 空白表單
+const emptyForm = {
+  title: "",
+  category: "",
+  origin_price: 0,
+  price: 0,
+  unit: "",
+  description: "",
+  content: "",
+  is_enabled: 1,
+  imageUrl: "",
+  imagesUrl: [],
+};
+
+// 編輯用表單
+const tempForm = ref({ ...emptyForm });
+
 // 登入處理
 const handleLogIn = async () => {
   const loginData = {
@@ -79,20 +96,6 @@ const loginCheck = () => {
   }
 };
 
-// 取得產品
-const getProducts = async () => {
-  try {
-    const API_PATH = import.meta.env.VITE_API_PATH;
-    const product = await axiosUse.get(
-      `/v2/api/${API_PATH}/admin/products/all`,
-    );
-
-    productList.value = Object.values(product.data.products);
-  } catch (error) {
-    console.log(error.message);
-  }
-};
-
 // 登出處理
 const handleLogOut = async () => {
   try {
@@ -124,6 +127,84 @@ onMounted(async () => {
   // 如果已經是登入狀態，就取得產品資料
   if (isAuth.value) await getProducts();
 });
+
+// 取得產品
+const getProducts = async () => {
+  try {
+    const API_PATH = import.meta.env.VITE_API_PATH;
+    const product = await axiosUse.get(
+      `/v2/api/${API_PATH}/admin/products/all`,
+    );
+
+    productList.value = Object.values(product.data.products ?? {});
+  } catch (error) {
+    console.log(error.message);
+  }
+};
+
+// 新增產品 / 編輯產品
+const createOrEditProduct = async (mode, id) => {
+  if (tempForm.value.origin_price === "" || tempForm.value.price === "") {
+    alert("請填寫原價和售價");
+    return;
+  }
+
+  try {
+    const API_PATH = import.meta.env.VITE_API_PATH;
+    if (mode === "create") {
+      await axiosUse.post(`/v2/api/${API_PATH}/admin/product`, {
+        data: tempForm.value,
+      });
+    } else {
+      await axiosUse.put(`/v2/api/${API_PATH}/admin/product/${id}`, {
+        data: tempForm.value,
+      });
+    }
+
+    // 關閉 Modal
+    closeEditModal();
+
+    // 重新取得資料
+    await getProducts();
+
+    // 詳細資訊重新渲染
+    if (mode === "edit" && filterProduct.value.id === id) productShow(id);
+  } catch (error) {
+    console.log(error.message);
+    alert(error.response?.data?.message ?? "產品新增或編輯失敗");
+  }
+};
+
+// 刪除產品
+const delProduct = async (item) => {
+  // 刪除前確認
+  if (!confirm(`確定要刪除「${item.title}」嗎？刪除後無法復原。`)) return;
+
+  try {
+    const API_PATH = import.meta.env.VITE_API_PATH;
+    await axiosUse.delete(`/v2/api/${API_PATH}/admin/product/${item.id}`);
+
+    // 重新取得資料
+    await getProducts();
+
+    // 詳細資訊重新渲染
+    if (filterProduct.value.id === item.id) filterProduct.value = {};
+  } catch (error) {
+    console.log(error.message);
+    alert(error.response?.data?.message ?? "產品刪除失敗");
+  }
+};
+
+// 開啟 Modal 判斷傳編輯資料或是空表單
+const openModal = (mode, item) => {
+  editMode.value = mode;
+
+  if (mode === "edit") {
+    tempForm.value = { ...item, imagesUrl: [...(item.imagesUrl ?? [])] };
+  } else {
+    tempForm.value = { ...emptyForm, imagesUrl: [] };
+  }
+};
 
 // 關閉 Modal
 const closeEditModal = () => {
@@ -207,7 +288,7 @@ const closeEditModal = () => {
                 <tbody>
                   <!-- 列表資料列：v-for 放這個 <tr>
                        想標示「目前查看的產品」時，對這個 <tr> 動態加上 table-active -->
-                  <tr v-for="item in productList">
+                  <tr v-for="item in productList" :key="item.id">
                     <!-- title -->
                     <td class="product-name">{{ item.title }}</td>
                     <!-- origin_price：數字靠右，位數才會對齊、方便上下比較 -->
@@ -253,6 +334,7 @@ const closeEditModal = () => {
                           class="btn btn-sm btn-outline-success"
                           data-bs-toggle="modal"
                           data-bs-target="#editModal"
+                          @click="openModal('edit', item)"
                         >
                           編輯
                         </button>
@@ -260,6 +342,7 @@ const closeEditModal = () => {
                         <button
                           type="button"
                           class="btn btn-sm btn-outline-danger"
+                          @click="delProduct(item)"
                         >
                           刪除
                         </button>
@@ -275,7 +358,7 @@ const closeEditModal = () => {
                 class="btn btn-primary"
                 data-bs-toggle="modal"
                 data-bs-target="#editModal"
-                @click="openCreate"
+                @click="openModal('create')"
               >
                 新增產品
               </button>
@@ -341,11 +424,6 @@ const closeEditModal = () => {
                   <th scope="row" class="field-name">售價</th>
                   <td class="fw-bold">{{ filterProduct.price }}</td>
                 </tr>
-                <!-- num -->
-                <tr>
-                  <th scope="row" class="field-name">數量</th>
-                  <td>{{ filterProduct.num }}</td>
-                </tr>
                 <!-- unit -->
                 <tr>
                   <th scope="row" class="field-name">單位</th>
@@ -393,7 +471,7 @@ const closeEditModal = () => {
                 id="editModalLabel"
                 class="modal-title h4 text-primary fw-bolder"
               >
-                編輯產品
+                {{ editMode === "edit" ? "編輯產品" : "新增產品" }}
               </h2>
             </div>
 
@@ -405,26 +483,18 @@ const closeEditModal = () => {
                 class="table table-borderless align-middle edit-table mb-0"
               >
                 <tbody>
-                  <!-- id：由後端產生，所以唯讀 -->
-                  <tr>
-                    <th scope="row"><label for="edit-id">產品 ID</label></th>
-                    <td colspan="3">
-                      <input
-                        id="edit-id"
-                        type="text"
-                        class="form-control-plaintext text-secondary"
-                        value="產品 ID"
-                        readonly
-                      />
-                    </td>
-                  </tr>
                   <!-- title -->
                   <tr>
                     <th scope="row">
                       <label for="edit-title">產品名稱</label>
                     </th>
                     <td colspan="3">
-                      <input id="edit-title" type="text" class="form-control" />
+                      <input
+                        id="edit-title"
+                        type="text"
+                        class="form-control"
+                        v-model="tempForm.title"
+                      />
                     </td>
                   </tr>
                   <!-- category｜unit -->
@@ -435,11 +505,17 @@ const closeEditModal = () => {
                         id="edit-category"
                         type="text"
                         class="form-control"
+                        v-model="tempForm.category"
                       />
                     </td>
                     <th scope="row"><label for="edit-unit">單位</label></th>
                     <td>
-                      <input id="edit-unit" type="text" class="form-control" />
+                      <input
+                        id="edit-unit"
+                        type="text"
+                        class="form-control"
+                        v-model="tempForm.unit"
+                      />
                     </td>
                   </tr>
                   <!-- origin_price｜price：綁定時用 v-model.number，避免送出時變成字串 -->
@@ -453,6 +529,7 @@ const closeEditModal = () => {
                         type="number"
                         min="0"
                         class="form-control"
+                        v-model="tempForm.origin_price"
                       />
                     </td>
                     <th scope="row"><label for="edit-price">售價</label></th>
@@ -462,22 +539,14 @@ const closeEditModal = () => {
                         type="number"
                         min="0"
                         class="form-control"
+                        v-model="tempForm.price"
                       />
                     </td>
                   </tr>
                   <!-- num｜is_enabled -->
                   <tr>
-                    <th scope="row"><label for="edit-num">數量</label></th>
-                    <td>
-                      <input
-                        id="edit-num"
-                        type="number"
-                        min="0"
-                        class="form-control"
-                      />
-                    </td>
                     <th scope="row"><label for="edit-enabled">啟用</label></th>
-                    <td>
+                    <td colspan="3">
                       <!-- API 給的是 1 / 0 不是布林值，綁定時加上 :true-value="1" :false-value="0" -->
                       <div class="form-check form-switch fs-5 mb-0">
                         <input
@@ -485,6 +554,9 @@ const closeEditModal = () => {
                           type="checkbox"
                           class="form-check-input"
                           role="switch"
+                          v-model="tempForm.is_enabled"
+                          :true-value="1"
+                          :false-value="0"
                         />
                       </div>
                     </td>
@@ -495,7 +567,12 @@ const closeEditModal = () => {
                       <label for="edit-image">主圖網址</label>
                     </th>
                     <td colspan="3">
-                      <input id="edit-image" type="url" class="form-control" />
+                      <input
+                        id="edit-image"
+                        type="url"
+                        class="form-control"
+                        v-model="tempForm.imageUrl"
+                      />
                     </td>
                   </tr>
                   <!-- imagesUrl[0] -->
@@ -508,6 +585,7 @@ const closeEditModal = () => {
                         id="edit-image-1"
                         type="url"
                         class="form-control"
+                        v-model="tempForm.imagesUrl[0]"
                       />
                     </td>
                   </tr>
@@ -521,6 +599,7 @@ const closeEditModal = () => {
                         id="edit-image-2"
                         type="url"
                         class="form-control"
+                        v-model="tempForm.imagesUrl[1]"
                       />
                     </td>
                   </tr>
@@ -534,6 +613,7 @@ const closeEditModal = () => {
                         id="edit-description"
                         class="form-control"
                         rows="2"
+                        v-model="tempForm.description"
                       ></textarea>
                     </td>
                   </tr>
@@ -547,6 +627,7 @@ const closeEditModal = () => {
                         id="edit-content"
                         class="form-control"
                         rows="3"
+                        v-model="tempForm.content"
                       ></textarea>
                     </td>
                   </tr>
@@ -558,7 +639,13 @@ const closeEditModal = () => {
             <div class="modal-footer">
               <!-- 儲存按鈕：刻意不加 data-bs-dismiss，否則 API 失敗時 modal 也會先關掉。
                    成功後再自己關：bootstrap.Modal.getInstance(modal 元素).hide() -->
-              <button type="button" class="btn btn-primary px-4">儲存</button>
+              <button
+                type="button"
+                class="btn btn-primary px-4"
+                @click="createOrEditProduct(editMode, tempForm.id)"
+              >
+                {{ editMode === "edit" ? "儲存" : "新增" }}
+              </button>
               <!-- 關閉按鈕：data-bs-dismiss 已能關閉，不用寫 @click -->
               <button
                 type="button"
